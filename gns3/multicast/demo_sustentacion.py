@@ -5,8 +5,9 @@ red tradicional, el observador recibe el flujo (inundación); con SDN, no recibe
 recorrido completo que pidió el calificador 1: las suscripciones IGMP que aprendió el controlador (del receptor hacia el
 núcleo), la regla que instaló en el conmutador de Laboratorio 2 y el descarte en un bloque sin receptores (Biblioteca).
 
-Uso (con el entorno preparado: gns3server --local y python3 gns3/multicast/preparar_entorno.py):
-    python3 gns3/multicast/demo_sustentacion.py
+Uso:  python3 gns3/multicast/demo_sustentacion.py
+Si el servidor de GNS3 o los equipos de la emulación están apagados, los enciende antes de empezar (servidor con
+gns3server --local y equipos con preparar_entorno.py, unos 3 a 5 minutos); conviene hacerlo antes de la sustentación.
 No escribe en los datos publicados del proyecto: el registro del controlador queda en /tmp/demo_ryu.log.
 Al final abre una gráfica para el público (/tmp/demo_resultado.png): los paquetes que recibió cada equipo con la red
 tradicional y con el controlador, y el recorrido que programó el controlador. Sin ventana: --sin-grafica.
@@ -104,7 +105,39 @@ def grafica(trad, sdn, puerto_rx, descartados, archivo='/tmp/demo_resultado.png'
     return archivo
 
 
+def asegurar_entorno():
+    """Enciende el servidor de GNS3 y los equipos de la emulación si están apagados."""
+    import os
+    import urllib.error
+    import urllib.request
+
+    def servidor_activo():
+        try:
+            urllib.request.urlopen('http://localhost:3080/v2/version', timeout=3)
+            return True
+        except urllib.error.HTTPError:
+            return True                       # responde (pide autenticación): está encendido
+        except (urllib.error.URLError, OSError):
+            return False
+
+    if not servidor_activo():
+        print('Encendiendo el servidor de GNS3...', flush=True)
+        subprocess.Popen(['gns3server', '--local'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+        for _ in range(60):
+            time.sleep(1)
+            if servidor_activo():
+                break
+    encendidos = subprocess.run(['docker', 'ps', '--format', '{{.Names}}'], capture_output=True, text=True).stdout
+    if 'GNS3.Emisor-MC.' not in encendidos or 'GNS3.Rx-LAB2.' not in encendidos:
+        print('Los equipos de la emulación están apagados: encendiéndolos (unos 3 a 5 minutos)...', flush=True)
+        preparar = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'preparar_entorno.py')
+        subprocess.run([sys.executable, preparar], check=True, stdout=subprocess.DEVNULL)
+        print('Emulación lista.', flush=True)
+
+
 def main():
+    asegurar_entorno()
     print('Preparando la red (calentamiento de 5 segundos)...', flush=True)
     modo_autonomo(snooping=False)
     corrida('multicast', 1, duracion=5)            # la primera corrida tras encender la emulación sale incompleta
