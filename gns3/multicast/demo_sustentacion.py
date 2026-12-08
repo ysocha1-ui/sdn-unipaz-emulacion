@@ -8,10 +8,13 @@ núcleo), la regla que instaló en el conmutador de Laboratorio 2 y el descarte 
 Uso (con el entorno preparado: gns3server --local y python3 gns3/multicast/preparar_entorno.py):
     python3 gns3/multicast/demo_sustentacion.py
 No escribe en los datos publicados del proyecto: el registro del controlador queda en /tmp/demo_ryu.log.
+Al final abre una gráfica para el público (/tmp/demo_resultado.png): los paquetes que recibió cada equipo con la red
+tradicional y con el controlador, y el recorrido que programó el controlador. Sin ventana: --sin-grafica.
 """
-import time
-
 import re
+import subprocess
+import sys
+import time
 
 from lib_experimento import GRUPO, SWITCHES, corrida, modo_autonomo, modo_sdn, sh, sh_bg
 
@@ -37,6 +40,68 @@ def medir(arquitectura):
     for h, _ in EQUIPOS:
         res[h] = int(sh(h, 'tcpdump -nr /tmp/demo.pcap 2>/dev/null | wc -l').strip() or 0)
     return res
+
+
+def grafica(trad, sdn, puerto_rx, descartados, archivo='/tmp/demo_resultado.png'):
+    """Gráfica para el público: barras por equipo y el recorrido que programó el controlador."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
+    navy, gris, oro, rojo, azul = '#0C4F6D', '#8C969F', '#F2B01E', '#C8553D', '#1F7FB5'
+    plt.rcParams.update({'font.family': 'DejaVu Sans', 'font.size': 15})
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(15, 6.5), gridspec_kw={'width_ratios': [1.15, 1]})
+    fig.suptitle('Resultado de la demostración: el video llega solo a quien lo pidió', fontsize=20, fontweight='bold',
+                 color=navy)
+    xs, ancho = [0, 1], 0.36
+    etiquetas = ['Receptor\n(lo pidió)', 'Observador\n(no lo pidió)']
+    for k, (datos, nombre, color) in enumerate(((trad, 'Red actual', gris), (sdn, 'Con el controlador', navy))):
+        vals = [datos['Rx-LAB2'], datos['PC-LAB2']]
+        barras = a1.bar([x + (k - 0.5) * ancho for x in xs], vals, ancho, color=color, label=nombre)
+        for b, v in zip(barras, vals):
+            a1.text(b.get_x() + b.get_width() / 2, v + max(trad.values()) * 0.02, f'{v}', ha='center', va='bottom',
+                    fontsize=16, fontweight='bold', color=color)
+    a1.set_xticks(xs, etiquetas)
+    a1.set_ylabel('Paquetes del video recibidos')
+    a1.set_ylim(0, max(trad.values()) * 1.12)
+    a1.legend(frameon=False, loc='upper center', bbox_to_anchor=(0.5, -0.16), ncol=2)
+    for lado in ('top', 'right'):
+        a1.spines[lado].set_visible(False)
+    a1.set_title('Mismo bloque (Laboratorio 2), mismo video', fontsize=15, color='#333333')
+
+    a2.set_xlim(0, 10)
+    a2.set_ylim(0, 10)
+    a2.axis('off')
+    a2.set_title('Lo que hizo el controlador', fontsize=15, color='#333333')
+
+    def caja(x, y, t, color, w=2.6, h=0.9, tc='white'):
+        a2.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, boxstyle='round,pad=0.02,rounding_size=0.15',
+                                    fc=color, ec='none'))
+        a2.text(x, y, t, ha='center', va='center', color=tc, fontsize=13, fontweight='bold')
+
+    def flecha(x0, y0, x1, y1, color):
+        a2.add_patch(FancyArrowPatch((x0, y0), (x1, y1), arrowstyle='-|>', mutation_scale=18, color=color, lw=2.5))
+
+    caja(5, 9.1, 'Emisor del video', oro, w=3.4, tc='#1A1A1A')
+    caja(5, 7.4, 'Núcleo', azul)
+    caja(2.6, 5.6, 'LBA', azul)
+    caja(7.6, 5.6, 'Biblioteca', gris)
+    caja(2.6, 3.8, 'Laboratorio 2', azul)
+    caja(1.4, 1.7, f'Receptor ✓\n{sdn["Rx-LAB2"]} paquetes', navy, w=2.7, h=1.3)
+    caja(4.4, 1.7, f'Observador\n{sdn["PC-LAB2"]} paquetes', gris, w=2.7, h=1.3)
+    flecha(5, 8.62, 5, 7.88, navy)
+    flecha(4.6, 6.95, 3.0, 6.05, navy)
+    flecha(5.4, 6.95, 7.2, 6.05, rojo)
+    flecha(2.6, 5.12, 2.6, 4.28, navy)
+    flecha(2.3, 3.33, 1.6, 2.4, navy)
+    a2.text(7.6, 5.0, f'descartó {descartados}\npaquetes (nadie lo pidió)', ha='center', va='top', fontsize=12.5,
+            color=rojo)
+    a2.text(4.0, 2.95, f'regla: sale solo por el puerto {puerto_rx}', ha='left', va='center', fontsize=12.5,
+            color=navy)
+    fig.tight_layout(rect=(0, 0.02, 1, 0.93))
+    fig.savefig(archivo, dpi=110)
+    plt.close(fig)
+    return archivo
 
 
 def main():
@@ -85,6 +150,13 @@ def main():
 
     modo_autonomo(snooping=False)                 # deja la red como estaba
     print('\n  Listo. La red quedó otra vez en modo tradicional.')
+
+    if '--sin-grafica' not in sys.argv:
+        m_p = re.search(r'output:(\d+)', reglas)
+        m_d = re.search(r'n_packets=(\d+)', descarte)
+        archivo = grafica(trad, sdn, m_p.group(1) if m_p else '?', m_d.group(1) if m_d else '?')
+        print(f'  Gráfica para el público: {archivo}')
+        subprocess.Popen(['xdg-open', archivo], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 if __name__ == '__main__':
