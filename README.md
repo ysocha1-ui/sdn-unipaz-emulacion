@@ -7,6 +7,10 @@ Este repositorio reúne lo necesario para **abrir la topología emulada, repetir
 resultados del documento a partir de los datos crudos**. El documento de grado, el artículo y los apéndices se entregan
 por la plataforma institucional (SII).
 
+Toda la emulación se ejecutó **de forma local en un solo computador portátil** (AMD Ryzen 5 2500U, Ubuntu 26.04 LTS),
+aislado de la red de UNIPAZ: ninguna prueba se realizó sobre la red del campus ni sobre sus equipos. Los resultados
+corresponden a ese entorno emulado.
+
 **Para replicar el trabajo paso a paso (instalación, configuración, ejecución y solución de problemas), siga el
 [manual de replicación](MANUAL.md).**
 
